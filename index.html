@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="/uttachattu-web/">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Read food labels in your language.">
+  <meta name="theme-color" content="#ffb81f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Uttachathu">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.json">
+  <title>Uttachathu</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0e1311; }
+    #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+      gap: 16px; background: #ffb81f; color: #15211c; font: 700 24px system-ui, sans-serif; }
+    #loading img { width: 88px; height: 88px; }
+  </style>
+</head>
+<body>
+  <div id="loading" role="status"><img src="icons/loading.svg" alt="">Uttachathu</div>
+  <noscript>Uttachathu needs JavaScript.</noscript>
+  <script>
+    addEventListener('flutter-first-frame', () => document.getElementById('loading').remove());
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
