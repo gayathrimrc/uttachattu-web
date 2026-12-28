@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:io';
-import 'dart:isolate';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:image/image.dart' as image;
@@ -13,9 +12,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'ask.dart';
 import 'copy.dart';
+import 'device.dart';
 import 'haptics.dart';
 import 'look.dart';
 import 'mic.dart';
+import 'photo.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,9 +38,6 @@ class Uttachathu extends StatelessWidget {
   );
 }
 
-/// Longest side of an uploaded photo. Small print needs the detail.
-const longSide = 2400;
-
 /// Try the sharpest useful size first. A bigger preset than this only adds
 /// decoding time, because the photo is reduced to [longSide] anyway.
 const captureSizes = [
@@ -47,43 +45,6 @@ const captureSizes = [
   ResolutionPreset.veryHigh,
   ResolutionPreset.high,
 ];
-
-Uint8List cleanCrop(Uint8List bytes) {
-  final decoded = image.decodeImage(bytes);
-  if (decoded == null) throw const ScanError('invalid_jpeg');
-  final source = image.bakeOrientation(decoded);
-  final crop = image.copyCrop(
-    source,
-    x: source.width ~/ 20,
-    y: source.height ~/ 20,
-    width: (source.width * .9).ceil(),
-    height: (source.height * .9).ceil(),
-  );
-  final resized = crop.width > longSide || crop.height > longSide
-      ? image.copyResize(
-          crop,
-          width: crop.width >= crop.height ? longSide : null,
-          height: crop.height > crop.width ? longSide : null,
-          interpolation: image.Interpolation.average,
-        )
-      : crop;
-  final clean = image.Image(
-    width: resized.width,
-    height: resized.height,
-    numChannels: 3,
-  );
-  image.compositeImage(clean, resized);
-  for (final quality in [91, 80, 65]) {
-    final jpeg = image.encodeJpg(clean, quality: quality);
-    if (jpeg.length <= 5 * 1024 * 1024) return jpeg;
-  }
-  throw const ScanError('image_too_large');
-}
-
-/// Keep this outside the screen's class. A closure made inside it can carry the
-/// whole screen along, and an isolate refuses to accept that.
-Future<Uint8List> cropInBackground(Uint8List photo) =>
-    Isolate.run(() => cleanCrop(photo));
 
 class Scanner extends StatefulWidget {
   const Scanner({super.key, this.api, this.mic});
@@ -120,6 +81,8 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   bool opening = false;
   bool taking = false;
   bool cameraDenied = false;
+  bool waking = false; // the server has not answered yet
+  Timer? wakeTimer;
   bool adding = false;
   String? playing;
   String? loading;
@@ -190,6 +153,10 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   }
 
   Future<void> connect() async {
+    wakeTimer?.cancel();
+    wakeTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && config == null) setState(() => waking = true);
+    });
     try {
       final reply = await api.capabilities();
       if (mounted) {
@@ -203,6 +170,9 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
       if (mounted) {
         setState(() => problem = e is ScanError ? e.code : 'unavailable');
       }
+    } finally {
+      wakeTimer?.cancel();
+      if (mounted && waking) setState(() => waking = false);
     }
   }
 
@@ -303,12 +273,18 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (crop == null && (result == null || adding)) unawaited(openCamera());
-    } else {
+    } else if (!kIsWeb || state != AppLifecycleState.inactive) {
+      // A browser is inactive whenever something else is clicked, even its own
+      // question about using the camera.
       unawaited(releaseCamera());
       unawaited(stop());
       if (asking.phase == AskPhase.listening) asking.stopWaiting();
     }
   }
+
+  /// In a browser, every camera except a back camera gives a mirrored picture.
+  bool mirrored(CameraController active) =>
+      kIsWeb && active.description.lensDirection != CameraLensDirection.back;
 
   Future<void> toggleTorch() async {
     final active = camera;
@@ -335,12 +311,10 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
       );
       if (photo == null) return;
       try {
-        final original = await photo.readAsBytes();
-        final clipped = await cropInBackground(original);
+        final clipped = await preparePhoto(photo);
         if (mounted && generation == attempt) setState(() => crop = clipped);
       } finally {
-        // This is the picker's own cached copy, not the photo in the gallery.
-        await File(photo.path).delete();
+        await discardPhoto(photo);
       }
       await releaseCamera();
     } catch (error) {
@@ -363,11 +337,10 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
       final photo = await active.takePicture();
       Haptics.photoTaken();
       try {
-        final original = await photo.readAsBytes();
-        final clipped = await cropInBackground(original);
+        final clipped = await preparePhoto(photo, mirrored: mirrored(active));
         if (mounted && generation == attempt) setState(() => crop = clipped);
       } finally {
-        await File(photo.path).delete();
+        await discardPhoto(photo);
       }
       await releaseCamera();
     } catch (error) {
@@ -645,6 +618,7 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     generation++;
+    wakeTimer?.cancel();
     unawaited(releaseCamera());
     asking
       ..removeListener(followAnswers)
@@ -664,6 +638,8 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
       stopAdding();
     } else if (busy || result != null) {
       unawaited(reset());
+    } else if (kIsWeb) {
+      unawaited(SystemNavigator.pop());
     } else {
       unawaited(close());
     }
@@ -770,7 +746,18 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   }
 
   Widget? failureNotice() => problem == null
-      ? null
+      ? !waking
+            ? null
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Semantics(
+                  liveRegion: true,
+                  child: NoticeBox(
+                    icon: Icons.hourglass_top,
+                    text: tr('waking'),
+                  ),
+                ),
+              )
       : Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Semantics(
@@ -917,12 +904,16 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
               ),
             ),
           ),
-          IconButton(
-            onPressed: close,
-            tooltip: tr('close'),
-            color: ink,
-            icon: const Icon(Icons.close),
-          ),
+          // A page cannot close its own tab.
+          if (kIsWeb)
+            const SizedBox(width: 12)
+          else
+            IconButton(
+              onPressed: close,
+              tooltip: tr('close'),
+              color: ink,
+              icon: const Icon(Icons.close),
+            ),
         ],
       ),
     );
@@ -1121,47 +1112,50 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
             )
           // The whole frame is shown, so the corners mark what is really kept.
           : Center(
-              child: AspectRatio(
-                aspectRatio: ready
-                    ? active.value.previewSize!.height /
-                          active.value.previewSize!.width
-                    : 9 / 16,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: ColoredBox(
-                    color: const Color(0xff1b2420),
-                    child: ready
-                        ? Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              CameraPreview(active),
-                              const FractionallySizedBox(
-                                widthFactor: .9,
-                                heightFactor: .9,
-                                child: CropCorners(),
-                              ),
-                            ],
-                          )
-                        : const Icon(
-                            Icons.photo_camera_outlined,
-                            color: Colors.white54,
-                            size: 48,
-                          ),
-                  ),
-                ),
-              ),
+              child: ready
+                  ? LiveCamera(
+                      key: ObjectKey(active),
+                      camera: active,
+                      mirrored: mirrored(active),
+                      frame: (ratio, picture) => cameraFrame(
+                        ratio,
+                        Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            picture,
+                            const FractionallySizedBox(
+                              widthFactor: .9,
+                              heightFactor: .9,
+                              child: CropCorners(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : cameraFrame(
+                      9 / 16,
+                      const Icon(
+                        Icons.photo_camera_outlined,
+                        color: Colors.white54,
+                        size: 48,
+                      ),
+                    ),
             ),
       bottom: [
         if (ready)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              stageButton(
-                icon: torch ? Icons.flash_on : Icons.flash_off,
-                label: tr(torch ? 'torchOff' : 'torchOn'),
-                on: torch,
-                onPressed: taking ? null : toggleTorch,
-              ),
+              // A laptop has no light. The space keeps the shutter centred.
+              if (mirrored(active))
+                const SizedBox(width: 54)
+              else
+                stageButton(
+                  icon: torch ? Icons.flash_on : Icons.flash_off,
+                  label: tr(torch ? 'torchOff' : 'torchOn'),
+                  on: torch,
+                  onPressed: taking ? null : toggleTorch,
+                ),
               Flexible(
                 child: ShutterButton(
                   label: tr('captureAction'),
@@ -1182,6 +1176,14 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
       ],
     );
   }
+
+  Widget cameraFrame(double ratio, Widget child) => AspectRatio(
+    aspectRatio: ratio,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: ColoredBox(color: const Color(0xff1b2420), child: child),
+    ),
+  );
 
   Widget stageButton({
     required IconData icon,

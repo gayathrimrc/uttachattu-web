@@ -16,6 +16,7 @@ import wave
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field
@@ -230,6 +231,12 @@ def new_app(routes=None):
         response = await next_handler(request)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    if routes.web_origins:
+        # Added after the code check, so it runs first: a browser asks permission without sending the code.
+        app.add_middleware(CORSMiddleware, allow_origins=routes.web_origins,
+                           allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                           allow_headers=["Authorization", "Content-Type", "X-Demo-Key", "X-Notice-Revision"])
 
     @app.exception_handler(HTTPException)
     async def public_error(request, error):

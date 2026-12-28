@@ -96,6 +96,25 @@ flutter run
 
 Tap **Open synthetic example** to try the flow without a Sarvam account. For a live scan, copy [.env.example](.env.example) to `.env` at the repository root, supply your Sarvam key and set a private demo access code. Restart the backend and enter the demo code in the app. The app shows your processing notices once, on the agreement screen before the first photo. If you change a notice, everyone is asked to agree again.
 
+## Run in a browser
+
+The same app also runs as a website, on a phone or a laptop. Add `UTTACHATHU_WEB_ORIGINS=http://localhost:8080` to `.env`, restart the backend, and then:
+
+```powershell
+Set-Location mobile
+flutter run -d edge --web-port 8080
+```
+
+The server refuses every website that is not listed in that setting, and still asks for the access code. Browsers allow the camera and microphone only on `https://` addresses and on `localhost`.
+
+To build the files for a website, give the folder it will be served from:
+
+```powershell
+flutter build web --release --no-web-resources-cdn --base-href /uttachattu/app/ --dart-define=UTTACHATHU_API=https://uttachathu-ad4u.onrender.com
+```
+
+We have tested the website in Edge with a simulated camera and microphone. It still needs trying on real phones, especially in Safari on an iPhone. A laptop camera is often too blurry for small print, so use **Choose a photo** there. A browser has no vibration signals or quick settings tile.
+
 ## Checks
 
 Run `python -m pytest -q -m "not live"` from the backend environment and `flutter analyze` and `flutter test` from `mobile/`. After changing a file in `backend/reference/`, run `python -m tools.build_reference`.

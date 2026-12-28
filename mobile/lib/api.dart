@@ -42,8 +42,11 @@ class ScanApi {
     'X-Demo-Key': ?accessKey,
   };
 
-  Future<Record> _record(Future<http.Response> future) async {
-    final response = await future.timeout(const Duration(seconds: 15));
+  Future<Record> _record(
+    Future<http.Response> future, {
+    Duration limit = const Duration(seconds: 15),
+  }) async {
+    final response = await future.timeout(limit);
     return decode(response);
   }
 
@@ -57,6 +60,8 @@ class ScanApi {
 
   Future<Record> capabilities() => _record(
     _client.get(Uri.parse('$base/v1/capabilities'), headers: headers()),
+    // The first call can find a free server asleep. It takes about a minute.
+    limit: const Duration(seconds: 75),
   );
 
   Future<Record> upload({

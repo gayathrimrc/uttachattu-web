@@ -27,6 +27,9 @@ services:
         value: sarvam
       - key: UTTACHATHU_TRANSCRIPTION
         value: sarvam
+      # The website allowed to call this server. The access code is still needed.
+      - key: UTTACHATHU_WEB_ORIGINS
+        value: https://sainath26.github.io
       # Each paid service stops after this many calls. The count starts again when the server restarts or wakes up.
       - key: UTTACHATHU_REQUEST_LIMIT
         value: "100"

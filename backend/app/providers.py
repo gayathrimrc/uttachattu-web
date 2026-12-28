@@ -74,6 +74,7 @@ class Routes:
     planner: Planner | None = None
     question_notice: str | None = None
     voice_notice: str | None = None
+    web_origins: tuple[str, ...] = ()
 
 
 class FixtureReader:
@@ -379,6 +380,15 @@ def local_settings():
     return settings | dict(os.environ)
 
 
+def website_origins(text):
+    """The websites whose pages may call this server, such as https://name.github.io. None by default."""
+    origins = tuple(filter(None, (part.strip() for part in text.split(","))))
+    for origin in origins:
+        if not re.fullmatch(r"https://[a-z0-9.-]+(:\d+)?|http://(localhost|127\.0\.0\.1)(:\d+)?", origin):
+            raise ValueError("UTTACHATHU_WEB_ORIGINS needs addresses such as https://name.github.io, with no path")
+    return origins
+
+
 def configure(settings):
     mode = settings.get("UTTACHATHU_MODE", "fixture")
     if mode not in {"sarvam", "fixture"}:
@@ -409,6 +419,7 @@ def configure(settings):
     transcriber = {"fixture": FixtureTranscriber(), "sarvam": Saaras(key) if voice_notice else None}.get(transcription)
     question_notice = test_notice if planning == "fixture" else question_notice
     voice_notice = test_notice if transcription == "fixture" else voice_notice
+    web_origins = website_origins(settings.get("UTTACHATHU_WEB_ORIGINS", ""))
     if live and not (key and access_key and notice):
         raise ValueError("Live adapters require a local API key, private access key and processing notice")
     if speech == "sarvam" and not speech_notice:
@@ -416,7 +427,7 @@ def configure(settings):
     if not live:
         return Routes(FixtureReader(), FixtureTranslator(), ReferenceExplainer(), None, transcriber, True,
                       "Local test server only. This mode uses a fixed synthetic label.",
-                      "fixture-v1", 100, access_key, planner, question_notice, voice_notice)
+                      "fixture-v1", 100, access_key, planner, question_notice, voice_notice, web_origins)
     disclosure = " ".join(filter(None, [notice, speech_notice if speech == "sarvam" else None]))
     revision = "route-" + sha256(f"{ocr}/{translation}/{speech}/{planning}/{transcription}/{disclosure}/{question_notice}/{voice_notice}".encode()).hexdigest()[:16]
     limit = int(settings.get("UTTACHATHU_REQUEST_LIMIT", "30"))
@@ -425,4 +436,4 @@ def configure(settings):
     return Routes(Sarvam(key) if ocr == "sarvam" else FixtureReader(),
                   Sarvam(key) if translation == "sarvam" else FixtureTranslator(),
                   ReferenceExplainer(), Bulbul(key) if speech == "sarvam" else None, transcriber,
-                  ocr == "fixture", disclosure, revision, limit, access_key, planner, question_notice, voice_notice)
+                  ocr == "fixture", disclosure, revision, limit, access_key, planner, question_notice, voice_notice, web_origins)

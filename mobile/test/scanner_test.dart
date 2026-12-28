@@ -3,6 +3,7 @@ import 'package:image/image.dart' as image;
 import 'package:uttachathu/api.dart';
 import 'package:uttachathu/copy.dart';
 import 'package:uttachathu/main.dart';
+import 'package:uttachathu/photo.dart';
 
 void main() {
   test('crop excludes the outer edge and can be decoded as JPEG', () {

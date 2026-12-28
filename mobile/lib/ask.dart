@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -473,7 +474,8 @@ class AskBarState extends State<AskBar> {
                     onPressed: asking.stopWaiting,
                     child: Text(tr('cancel')),
                   )
-                else if (asking.problem == 'micRefused')
+                // A page cannot open the browser's settings.
+                else if (asking.problem == 'micRefused' && !kIsWeb)
                   TextButton(
                     onPressed: asking.mic.openSettings,
                     child: Text(tr('openSettings')),

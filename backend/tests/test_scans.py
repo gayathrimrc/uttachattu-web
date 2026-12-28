@@ -223,3 +223,37 @@ def test_only_the_health_check_works_without_the_access_code():
             assert client.get(path).status_code == 401
             assert client.get(path, headers={"X-Demo-Key": "wrong"}).status_code == 401
         assert client.get("/v1/capabilities", headers={"X-Demo-Key": "right"}).status_code == 200
+
+
+SITE = "https://sainath26.github.io"
+
+
+def ask_browser_permission(client, origin):
+    return client.options("/v1/scans/x", headers={
+        "Origin": origin, "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "authorization,content-type,x-demo-key,x-notice-revision"})
+
+
+def test_only_the_listed_website_can_call_the_server_and_it_still_needs_the_code():
+    settings = {"UTTACHATHU_ACCESS_KEY": "right", "UTTACHATHU_WEB_ORIGINS": f"{SITE}, http://localhost:8080"}
+    with TestClient(new_app(configure(settings))) as client:
+        for origin in (SITE, "http://localhost:8080"):
+            reply = ask_browser_permission(client, origin)
+            assert reply.status_code == 200 and reply.headers["access-control-allow-origin"] == origin
+        assert "access-control-allow-origin" not in ask_browser_permission(client, "https://other.example").headers
+        refused = client.get("/v1/capabilities", headers={"Origin": SITE})
+        # The page must be able to read the refusal, so that it can ask for the code.
+        assert refused.status_code == 401 and refused.headers["access-control-allow-origin"] == SITE
+        allowed = client.get("/v1/capabilities", headers={"Origin": SITE, "X-Demo-Key": "right"})
+        assert allowed.status_code == 200 and allowed.headers["cache-control"] == "no-store"
+
+
+def test_no_website_can_call_the_server_by_default():
+    with TestClient(new_app(configure({"UTTACHATHU_ACCESS_KEY": "right"}))) as client:
+        assert ask_browser_permission(client, SITE).status_code == 401
+
+
+@pytest.mark.parametrize("origins", ["*", "http://name.example", SITE + "/uttachattu", "sainath26.github.io"])
+def test_a_wrong_website_address_stops_the_server_from_starting(origins):
+    with pytest.raises(ValueError):
+        configure({"UTTACHATHU_WEB_ORIGINS": origins})
