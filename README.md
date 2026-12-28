@@ -98,7 +98,9 @@ Tap **Open synthetic example** to try the flow without a Sarvam account. For a l
 
 ## Run in a browser
 
-The same app also runs as a website, on a phone or a laptop. Add `UTTACHATHU_WEB_ORIGINS=http://localhost:8080` to `.env`, restart the backend, and then:
+The same app also runs as a website, on a phone or a laptop. For now, the website takes an uploaded photo instead of opening the camera. To use the camera there too, add `--dart-define=UTTACHATHU_CAMERA=true` to the commands below.
+
+Add `UTTACHATHU_WEB_ORIGINS=http://localhost:8080` to `.env`, restart the backend, and then:
 
 ```powershell
 Set-Location mobile
@@ -113,7 +115,7 @@ To build the files for a website, give the folder it will be served from:
 flutter build web --release --no-web-resources-cdn --base-href /uttachattu/app/ --dart-define=UTTACHATHU_API=https://uttachathu-ad4u.onrender.com
 ```
 
-We have tested the website in Edge with a simulated camera and microphone. It still needs trying on real phones, especially in Safari on an iPhone. A laptop camera is often too blurry for small print, so use **Choose a photo** there. A browser has no vibration signals or quick settings tile.
+We have tested the website in Edge with generated labels and a simulated microphone. It still needs trying on real phones, especially in Safari on an iPhone. A browser has no vibration signals or quick settings tile.
 
 ## Checks
 

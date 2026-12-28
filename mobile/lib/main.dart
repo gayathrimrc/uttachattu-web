@@ -38,6 +38,13 @@ class Uttachathu extends StatelessWidget {
   );
 }
 
+/// The website takes an uploaded photo instead of opening the camera. Build it
+/// with `--dart-define=UTTACHATHU_CAMERA=true` to use the camera there too.
+const liveCamera = bool.fromEnvironment(
+  'UTTACHATHU_CAMERA',
+  defaultValue: !kIsWeb,
+);
+
 /// Try the sharpest useful size first. A bigger preset than this only adds
 /// decoding time, because the photo is reduced to [longSide] anyway.
 const captureSizes = [
@@ -214,7 +221,7 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   }
 
   Future<void> openCamera() async {
-    if (opening || camera != null || !mounted) return;
+    if (!liveCamera || opening || camera != null || !mounted) return;
     opening = true;
     final attempt = cameraGeneration;
     CameraController? pending;
@@ -808,13 +815,18 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
   );
 
   bool get atCamera => crop == null && (result == null || adding);
-  String get scanLabel => atCamera ? 'captureAction' : 'new';
+  String get scanLabel => !atCamera
+      ? 'new'
+      : liveCamera
+      ? 'captureAction'
+      : 'upload';
 
   /// The scanner button takes the photo on the camera screen, and starts a new
   /// scan from anywhere else.
   VoidCallback? get scanAction {
     if (config == null || busy || taking) return null;
     if (!atCamera) return () => unawaited(reset());
+    if (!liveCamera) return () => unawaited(pickPhoto());
     return () => unawaited(camera == null ? openCamera() : capture());
   }
 
@@ -1061,7 +1073,7 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
                   Semantics(
                     header: true,
                     child: Text(
-                      tr('capture'),
+                      tr(liveCamera ? 'capture' : 'uploadTitle'),
                       style: text.titleLarge?.copyWith(color: Colors.white),
                     ),
                   ),
@@ -1085,7 +1097,9 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 12),
       ],
-      picture: denied
+      picture: !liveCamera
+          ? Center(child: SingleChildScrollView(child: uploadBox()))
+          : denied
           ? Center(
               child: SingleChildScrollView(
                 child: Column(
@@ -1177,6 +1191,35 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
     );
   }
 
+  /// Shows it is working, because a large photo takes a moment to prepare.
+  Widget uploadBox() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+    decoration: BoxDecoration(
+      color: const Color(0xff1b2420),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: Colors.white24, width: 1.5),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(Icons.add_photo_alternate_outlined, color: mango, size: 64),
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          onPressed: taking ? null : pickPhoto,
+          icon: const Icon(Icons.upload),
+          label: Text(tr('upload')),
+        ),
+        if (taking) ...[
+          const SizedBox(height: 16),
+          LinearProgressIndicator(
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ],
+      ],
+    ),
+  );
+
   Widget cameraFrame(double ratio, Widget child) => AspectRatio(
     aspectRatio: ratio,
     child: ClipRRect(
@@ -1245,9 +1288,13 @@ class _ScannerState extends State<Scanner> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
-          onPressed: retake,
-          icon: const Icon(Icons.replay),
-          label: Text(tr('retake')),
+          onPressed: liveCamera
+              ? retake
+              : taking
+              ? null
+              : pickPhoto,
+          icon: const Icon(liveCamera ? Icons.replay : Icons.photo_library),
+          label: Text(tr(liveCamera ? 'retake' : 'gallery')),
         ),
       ],
     ],
@@ -2007,7 +2054,10 @@ class ScanGuide extends StatelessWidget {
             for (final (icon, step) in [
               (Icons.flip_camera_android_outlined, 'howSide'),
               (Icons.zoom_in, 'howClose'),
-              (Icons.photo_camera_outlined, 'howPhoto'),
+              if (liveCamera)
+                (Icons.photo_camera_outlined, 'howPhoto')
+              else
+                (Icons.upload, 'howUpload'),
             ])
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
